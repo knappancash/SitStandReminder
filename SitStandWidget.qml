@@ -35,6 +35,7 @@ PluginComponent {
     readonly property string standingTargetText: "Standing target: " + Math.min(100, Math.round(todayStandingState.value * 100 / Math.max(1, targetStandingState.value))) + "% (" + formatDuration(targetStandingState.value).replace(" 0m", "") + ")"
     readonly property var recentHistory: Array.isArray(dailyHistoryState.value) ? dailyHistoryState.value : []
     readonly property var historyChart: SitStandMath.historyChart(recentHistory, historyRange, currentDateState.value)
+    readonly property bool deskReady: deskHeightState.value > 0
 
     function invoke(operation) {
         Quickshell.execDetached(["dms", "ipc", "call", "sitStandReminder", operation]);
@@ -106,7 +107,7 @@ PluginComponent {
     ccWidgetIsActive: enabledState.value && postureState.value === "standing"
     onCcWidgetToggled: {
         if (enabledState.value)
-            invoke(postureState.value === "sitting" ? "stand" : "sit");
+            invoke(postureState.value === "sitting" ? (deskReady ? "raise" : "stand") : (deskReady ? "lower" : "sit"));
     }
 
     horizontalBarPill: Component {
@@ -195,8 +196,8 @@ PluginComponent {
 
                 StyledText {
                     leftPadding: Theme.spacingM
-                    text: "Select your current posture"
-                    color: Theme.surfaceVariantText
+                    text: root.deskReady ? "Desk at " + Number(deskHeightState.value).toFixed(1) + " cm" : (deskErrorState.value || "Select your current posture")
+                    color: !root.deskReady && deskErrorState.value ? Theme.warning : Theme.surfaceVariantText
                     font.pixelSize: Theme.fontSizeSmall
                 }
                 Row {
@@ -207,18 +208,27 @@ PluginComponent {
                     property real buttonWidth: (width - spacing) / 2
                     DButton {
                         width: postureButtons.buttonWidth
-                        text: "I'm sitting"
+                        text: root.deskReady ? "Lower desk" : "I'm sitting"
                         iconName: "chair"
-                        enabled: enabledState.value
-                        onClicked: root.invoke("sit")
+                        enabled: root.deskReady || enabledState.value
+                        onClicked: root.invoke(root.deskReady ? "lower" : "sit")
                     }
                     DButton {
                         width: postureButtons.buttonWidth
-                        text: "I'm standing"
+                        text: root.deskReady ? "Raise desk" : "I'm standing"
                         iconName: "accessibility_new"
-                        enabled: enabledState.value
-                        onClicked: root.invoke("stand")
+                        enabled: root.deskReady || enabledState.value
+                        onClicked: root.invoke(root.deskReady ? "raise" : "stand")
                     }
+                }
+                DToggle {
+                    x: Theme.spacingM
+                    width: parent.width - Theme.spacingM * 2
+                    visible: root.deskReady || deskErrorState.value !== ""
+                    text: "Move desk automatically"
+                    description: "Raises or lowers the desk when a transition is due"
+                    checked: deskAutoMoveState.value
+                    onToggled: checked => root.invoke(checked ? "enableAutoDesk" : "disableAutoDesk")
                 }
 
                 StyledRect {
@@ -487,4 +497,7 @@ PluginComponent {
     PluginGlobalVar { id: dailyHistoryState; varName: "dailyHistory"; defaultValue: [] }
     PluginGlobalVar { id: targetStandingState; varName: "dailyStandingTargetSeconds"; defaultValue: 7200 }
     PluginGlobalVar { id: statusTextState; varName: "statusText"; defaultValue: "Set current posture" }
+    PluginGlobalVar { id: deskHeightState; varName: "deskHeight"; defaultValue: 0 }
+    PluginGlobalVar { id: deskErrorState; varName: "deskError"; defaultValue: "" }
+    PluginGlobalVar { id: deskAutoMoveState; varName: "deskAutoMove"; defaultValue: false }
 }

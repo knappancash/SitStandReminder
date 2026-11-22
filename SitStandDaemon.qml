@@ -59,6 +59,18 @@ PluginComponent {
     readonly property bool countIdleTime: pluginData.countIdleTime ?? false
     readonly property int stalenessHours: settingInt("stalenessHours", 12, 1, 48)
     readonly property int dayStartHour: settingInt("dayStartHour", 0, 0, 12)
+    readonly property string deskUrl: String(pluginData.deskUrl ?? "").trim().replace(/\/+$/, "")
+    readonly property string deskToken: String(pluginData.deskToken ?? "").trim()
+    readonly property string deskDevice: String(pluginData.deskDevice ?? "").trim()
+    readonly property int deskStandingHeight: settingInt("deskStandingHeight", 95, 60, 130)
+    readonly property bool deskConfigured: deskUrl !== "" && deskToken !== "" && deskDevice !== ""
+    readonly property bool deskAutoMove: pluginData.deskAutoMove ?? false
+    readonly property int deskMoveWarningSeconds: 15
+    property double deskMoveAt: 0
+    property real deskHeight: 0
+    property string deskPosture: ""
+    property string deskError: ""
+    property bool deskPolling: false
 
     function settingInt(key, fallback, minimum, maximum) {
         return Math.round(SitStandMath.clampNumber(pluginData[key], fallback, minimum, maximum));
@@ -364,6 +376,14 @@ PluginComponent {
 
         if (!pendingTarget)
             return;
+        if (deskMoveAt > 0 && now >= deskMoveAt) {
+            const late = now - deskMoveAt;
+            deskMoveAt = 0;
+            // A move delayed by idle, suspend, or disabling is dropped; the next reminder warns again.
+            if (late < minute && deskAutoMove && deskHeight > 0)
+                moveDesk(pendingTarget);
+            return;
+        }
         if (snoozeUntil > 0) {
             if (now < snoozeUntil)
                 return;
@@ -408,6 +428,7 @@ PluginComponent {
 
     function clearPending() {
         closeNotification();
+        deskMoveAt = 0;
         pendingTarget = "";
         snoozeUntil = 0;
         lastNotificationAt = 0;
@@ -417,6 +438,7 @@ PluginComponent {
     function makeUnknown(now) {
         closeNotification();
         posture = "unknown";
+        deskMoveAt = 0;
         postureStartedAt = 0;
         dueAt = 0;
         pausedMillis = 0;
@@ -437,6 +459,7 @@ PluginComponent {
             return "ERROR: snooze must be a whole number from 1 to 60";
         const now = Date.now();
         closeNotification();
+        deskMoveAt = 0;
         snoozeUntil = now + minutes * minute;
         lastNotificationAt = now;
         publish(now);
@@ -552,6 +575,8 @@ PluginComponent {
             const disabledDuration = SitStandMath.elapsedSince(disabledAt, now);
             const stalePosture = posture !== "unknown" && SitStandMath.isStalePause(disabledDuration, stalenessHours);
             remindersEnabled = true;
+            // Let the next desk reading resync posture changed while disabled.
+            deskPosture = "";
             if (stalePosture) {
                 makeUnknown(now);
             } else if (posture === "unknown") {
@@ -592,16 +617,23 @@ PluginComponent {
     }
 
     function sendDeadlineNotification() {
-        if (!notifyAvailable || standingTargetReached())
+        if (standingTargetReached())
             return false;
+        const standing = pendingTarget === "standing";
+        const movesDesk = deskHeight > 0;
+        const autoMove = movesDesk && deskAutoMove;
+        if (autoMove)
+            deskMoveAt = Date.now() + deskMoveWarningSeconds * 1000;
+        if (!notifyAvailable)
+            return autoMove;
         if (SettingsData.soundsEnabled)
             AudioService.playCriticalNotificationSound();
-        const action = pendingTarget === "standing" ? "stand" : "sit";
-        const actionText = pendingTarget === "standing" ? "I'm standing" : "I'm sitting";
-        const title = pendingTarget === "standing" ? "Time to stand" : "Time to sit";
-        const body = "Confirm after changing posture or snooze. Closing this notification keeps the transition overdue.";
+        const action = movesDesk ? (standing ? "raise" : "lower") : (standing ? "stand" : "sit");
+        const actionText = autoMove ? (standing ? "Raise now" : "Lower now") : (movesDesk ? (standing ? "Raise desk" : "Lower desk") : (standing ? "I'm standing" : "I'm sitting"));
+        const title = autoMove ? (standing ? "Raising desk" : "Lowering desk") : (standing ? "Time to stand" : "Time to sit");
+        const body = autoMove ? "The desk moves in " + deskMoveWarningSeconds + " seconds. Snooze to postpone." : "Confirm after changing posture or snooze. Closing this notification keeps the transition overdue.";
         if (!actionableNotifications || !notificationActionsSupported) {
-            sendPassive(title, body + " Confirm your posture in the Sit/Stand widget.");
+            sendPassive(title, autoMove ? body : body + " Confirm your posture in the Sit/Stand widget.");
             return true;
         }
         replaceNotification({
@@ -687,10 +719,110 @@ PluginComponent {
             confirmPosture("standing");
         else if (output === "sit")
             confirmPosture("sitting");
-        else if (output === "snooze")
+        else if (output === "raise" || output === "lower") {
+            // The desk height confirms the posture once it crosses the threshold.
+            dismiss();
+            deskMoveAt = 0;
+            moveDesk(output === "raise" ? "standing" : "sitting");
+        } else if (output === "snooze")
             snooze(snoozeMinutes);
         else
             dismiss();
+    }
+
+    function deskRequest(method, path, body, callback) {
+        const request = new XMLHttpRequest();
+        let settled = false;
+        const finish = (text, status) => {
+            if (!settled) {
+                settled = true;
+                callback(text, status);
+            }
+        };
+        request.onreadystatechange = () => {
+            if (request.readyState === XMLHttpRequest.DONE)
+                finish(request.status >= 200 && request.status < 300 ? request.responseText : null, request.status);
+        };
+        request.ontimeout = () => finish(null, 0);
+        if (!/^https?:\/\//i.test(deskUrl)) {
+            finish(null, -1);
+            return;
+        }
+        try {
+            request.open(method, deskUrl + path);
+            request.setRequestHeader("Authorization", "Bearer " + deskToken);
+            request.setRequestHeader("Content-Type", "application/json");
+            request.timeout = 5000;
+            request.send(body ? JSON.stringify(body) : null);
+        } catch (error) {
+            finish(null, 0);
+        }
+    }
+
+    function deskFailure(status) {
+        if (status === -1)
+            return "Home Assistant URL must start with http:// or https://";
+        if (status === 401)
+            return "Home Assistant rejected the token";
+        if (status === 404)
+            return "Desk entity not found";
+        return status ? "Home Assistant error " + status : "Home Assistant unreachable";
+    }
+
+    function pollDesk() {
+        if (deskPolling)
+            return;
+        deskPolling = true;
+        deskRequest("GET", "/api/states/sensor." + deskDevice + "_desk_height", null, (text, status) => {
+            deskPolling = false;
+            if (!deskConfigured)
+                return;
+            let state = null;
+            try {
+                state = text === null ? null : JSON.parse(text).state;
+            } catch (error) {}
+            deskError = text === null ? deskFailure(status) : (Number(state) > 0 ? "" : "Desk unavailable");
+            handleDeskHeight(state);
+            publish(Date.now());
+        });
+    }
+
+    function handleDeskHeight(value) {
+        const height = Number(value);
+        if (!(height > 0)) {
+            deskHeight = 0;
+            return;
+        }
+        deskHeight = height;
+        const derived = height >= deskStandingHeight ? "standing" : "sitting";
+        // Edge-triggered, so a manual confirmation is not undone by a desk that did not move.
+        if (derived === deskPosture && posture !== "unknown")
+            return;
+        deskPosture = derived;
+        if (remindersEnabled && posture !== derived)
+            confirmPosture(derived);
+    }
+
+    function moveDesk(target) {
+        if (target !== "sitting" && target !== "standing")
+            return "ERROR: target must be sitting or standing";
+        if (!deskConfigured)
+            return "ERROR: desk is not configured";
+        const entity = "button." + deskDevice + "_" + (target === "standing" ? "stand" : "sit");
+        deskRequest("POST", "/api/services/button/press", { entity_id: entity }, (text, status) => {
+            if (text !== null)
+                return;
+            deskError = deskFailure(status);
+            publish(Date.now());
+            sendPassive("Desk did not move", deskError + ".");
+        });
+        return "Moving desk to " + target;
+    }
+
+    function setDeskAutoMove(value) {
+        if (pluginService)
+            pluginService.savePluginData(pluginId, "deskAutoMove", value);
+        return value ? "Desk moves automatically" : "Desk moves only on request";
     }
 
     function statusText(now) {
@@ -709,6 +841,8 @@ PluginComponent {
         if (pendingTarget) {
             if (snoozeUntil > now)
                 return "Snoozed " + Math.ceil((snoozeUntil - now) / minute) + "m";
+            if (deskMoveAt > now)
+                return (pendingTarget === "standing" ? "Raising" : "Lowering") + " desk in " + Math.ceil((deskMoveAt - now) / 1000) + "s";
             return (pendingTarget === "standing" ? "Stand" : "Sit") + " overdue";
         }
         return (posture === "sitting" ? "Sitting" : "Standing") + " · " + Math.max(0, Math.ceil((dueAt - now) / minute)) + "m";
@@ -738,6 +872,9 @@ PluginComponent {
         setGlobal(globalCurrentDate, currentDate);
         setGlobal(globalDailyStandingTargetSeconds, dailyStandingTargetMinutes * 60);
         setGlobal(globalStatusText, statusText(now));
+        setGlobal(globalDeskHeight, deskHeight);
+        setGlobal(globalDeskError, deskConfigured ? deskError : "");
+        setGlobal(globalDeskAutoMove, deskAutoMove);
     }
 
     onPluginServiceChanged: tryInitialize()
@@ -767,6 +904,22 @@ PluginComponent {
             else
                 persist();
         }
+    }
+    onDeskConfiguredChanged: {
+        if (!deskConfigured) {
+            deskHeight = 0;
+            deskPosture = "";
+            deskError = "";
+            if (initialized)
+                publish(Date.now());
+        }
+    }
+    onDeskAutoMoveChanged: {
+        // Turning it on while a transition is overdue starts the countdown right away.
+        if (initialized && deskAutoMove && pendingTarget)
+            lastNotificationAt = 0;
+        if (initialized)
+            publish(Date.now());
     }
     onDailyStandingTargetMinutesChanged: {
         if (initialized) {
@@ -824,6 +977,14 @@ PluginComponent {
     }
 
     Timer {
+        interval: 3000
+        repeat: true
+        triggeredOnStart: true
+        running: root.initialized && root.deskConfigured && !root.isIdle
+        onTriggered: root.pollDesk()
+    }
+
+    Timer {
         interval: 300000
         repeat: true
         running: root.initialized
@@ -852,6 +1013,11 @@ PluginComponent {
         function resumeToday(): string { return root.resumeToday(); }
         function toggleSnoozeToday(): string { return root.snoozedForToday() ? root.resumeToday() : root.snoozeToday(); }
         function reset(): string { return root.resetCurrentInterval(); }
+        function raise(): string { return root.moveDesk("standing"); }
+        function lower(): string { return root.moveDesk("sitting"); }
+        function enableAutoDesk(): string { return root.setDeskAutoMove(true); }
+        function disableAutoDesk(): string { return root.setDeskAutoMove(false); }
+        function toggleAutoDesk(): string { return root.setDeskAutoMove(!root.deskAutoMove); }
         function remindNow(): string {
             if (!root.remindersEnabled || root.posture === "unknown")
                 return "ERROR: enable reminders and set posture first";
@@ -889,6 +1055,9 @@ PluginComponent {
     PluginGlobalVar { id: globalDailyHistory; varName: "dailyHistory"; defaultValue: [] }
     PluginGlobalVar { id: globalDailyStandingTargetSeconds; varName: "dailyStandingTargetSeconds"; defaultValue: 7200 }
     PluginGlobalVar { id: globalStatusText; varName: "statusText"; defaultValue: "Set current posture" }
+    PluginGlobalVar { id: globalDeskHeight; varName: "deskHeight"; defaultValue: 0 }
+    PluginGlobalVar { id: globalDeskError; varName: "deskError"; defaultValue: "" }
+    PluginGlobalVar { id: globalDeskAutoMove; varName: "deskAutoMove"; defaultValue: false }
 
     Component.onDestruction: {
         if (initialized) {

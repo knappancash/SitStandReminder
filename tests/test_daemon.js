@@ -103,4 +103,63 @@ assert.equal(root.snoozedDate, "");
 assert.equal(root.dueAt, tomorrow + 30 * M);
 assert.equal(root.counts.sends, 0);
 
+// Desk height confirms posture on threshold crossings without undoing manual confirmations.
+root = daemon({ posture: "sitting", currentDate: today, lastStateUpdateAt: now, postureStartedAt: now - 40 * M, dueAt: now - 10 * M, pendingTarget: "standing" });
+root.handleDeskHeight("75.5");
+assert.equal(root.posture, "sitting");
+assert.equal(root.pendingTarget, "standing");
+root.handleDeskHeight("112.0");
+assert.equal(root.posture, "standing");
+assert.equal(root.pendingTarget, "");
+root.confirmPosture("sitting");
+root.handleDeskHeight("112.0");
+assert.equal(root.posture, "sitting");
+root.handleDeskHeight("unavailable");
+assert.equal(root.deskHeight, 0);
+assert.equal(root.posture, "sitting");
+root.makeUnknown(now);
+root.handleDeskHeight("112.0");
+assert.equal(root.posture, "standing");
+
+// Automatic desk moves follow a warning, can be snoozed, and are dropped when long overdue.
+const overdue = { posture: "sitting", currentDate: today, lastStateUpdateAt: now, postureStartedAt: now - 40 * M, dueAt: now - 10 * M };
+let moves = [];
+root = daemon(overdue, { deskAutoMove: true });
+root.deskHeight = 75;
+root.moveDesk = target => moves.push(target);
+root.evaluate(now);
+assert.equal(root.pendingTarget, "standing");
+assert.equal(root.deskMoveAt, now + 15000);
+root.evaluate(now + 5000);
+assert.deepEqual(moves, []);
+root.evaluate(now + 15000);
+assert.deepEqual(moves, ["standing"]);
+assert.equal(root.deskMoveAt, 0);
+
+root = daemon(overdue, { deskAutoMove: true });
+root.deskHeight = 75;
+root.notifyAvailable = true;
+root.moveDesk = target => moves.push(target);
+moves = [];
+root.evaluate(now);
+root.snooze(10);
+root.evaluate(now + 15000);
+assert.deepEqual(moves, []);
+
+root = daemon(overdue, { deskAutoMove: true });
+root.deskHeight = 75;
+root.moveDesk = target => moves.push(target);
+root.evaluate(now);
+root.evaluate(now + 10 * M);
+assert.deepEqual(moves, []);
+
+// Without automatic moves, nothing moves the desk.
+root = daemon(overdue);
+root.deskHeight = 75;
+root.moveDesk = target => moves.push(target);
+root.evaluate(now);
+root.evaluate(now + 15000);
+assert.deepEqual(moves, []);
+assert.equal(root.deskMoveAt, 0);
+
 console.log("test_daemon: passed");

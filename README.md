@@ -2,7 +2,7 @@
 
 [![CI status](https://ci.codeberg.org/api/badges/17672/status.svg?branch=main)](https://ci.codeberg.org/repos/17672)
 
-A lightweight DankMaterialShell plugin that reminds you to alternate between sitting and standing. Posture changes come from your confirmations, with sitting as the fresh-day fallback; keyboard and mouse activity are never treated as posture detection.
+A lightweight DankMaterialShell plugin that reminds you to alternate between sitting and standing. Posture changes come from your confirmations or a connected desk's height, with sitting as the fresh-day fallback; keyboard and mouse activity are never treated as posture detection.
 
 The canonical repository is hosted on [Codeberg](https://codeberg.org/knappancash/SitStandReminder). The [GitHub repository](https://github.com/knappancash/SitStandReminder) is a mirror.
 
@@ -17,6 +17,7 @@ The canonical repository is hosted on [Codeberg](https://codeberg.org/knappancas
 - Daily sitting and standing totals with week, month, and all-time history
 - Automatic reminder cutoff after reaching the daily standing target
 - Shared state across every bar and monitor
+- Optional motorized desk support: desk height confirms your posture, and the plugin can raise or lower the desk for you when it is time to switch
 
 ## Installation
 
@@ -55,7 +56,23 @@ The plugin settings let you change:
 - Idle detection and whether idle time counts toward today's totals
 - The daily standing target
 - When the next statistics day starts, up to 12 hours after midnight
+- The desk connection, standing height, and automatic desk moves
 - Session, daily-statistics, and full-state resets
+
+## Desk integration
+
+Desks running the [LoctekMotion_IoT](https://github.com/iMicknl/LoctekMotion_IoT) ESPHome firmware (Flexispot and other Loctek Motion desks) can be connected through Home Assistant. In the plugin settings, open **Desk** and enter:
+
+- The Home Assistant URL, for example `http://homeassistant.local:8123`
+- A long-lived access token from **Profile → Security** in Home Assistant
+- The ESPHome device prefix used by its entities. For `sensor.office_desk_desk_height`, `button.office_desk_sit`, and `button.office_desk_stand`, enter `office_desk`.
+- The height from which the desk counts as standing (95 cm by default)
+
+The plugin then reads the desk height every few seconds while you are active. Moving the desk across the standing height confirms the new posture, whether you used the desk keypad or the plugin. A posture you confirm by hand stays until the desk moves again. Transition notifications and the widget offer **Raise desk** and **Lower desk**, which press the desk's Stand and Sit presets. If Home Assistant cannot be reached, the widget shows the problem and falls back to manual confirmation.
+
+Turn on **Move desk automatically** in the widget or the Desk settings to have the plugin move the desk itself. When a transition is due, a notification warns you, and 15 seconds later the desk moves to its Stand or Sit preset. Snoozing postpones the move. Closing the notification does not cancel it. If you move the desk back, the plugin starts a new interval for that posture and moves the desk again when it ends. A move that fails is retried with each repeated reminder, up to the configured maximum.
+
+The token is stored in the DMS plugin settings file.
 
 ## Optional IPC
 
@@ -74,6 +91,11 @@ dms ipc call sitStandReminder resumeToday
 dms ipc call sitStandReminder toggleSnoozeToday
 dms ipc call sitStandReminder remindNow
 dms ipc call sitStandReminder reset
+dms ipc call sitStandReminder raise
+dms ipc call sitStandReminder lower
+dms ipc call sitStandReminder enableAutoDesk
+dms ipc call sitStandReminder disableAutoDesk
+dms ipc call sitStandReminder toggleAutoDesk
 dms ipc call sitStandReminder status
 dms ipc call sitStandReminder history
 ```

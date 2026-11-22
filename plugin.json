@@ -3,7 +3,7 @@
     "id": "sitStandReminder",
     "name": "Sit/Stand Reminder",
     "description": "Simple reminders to alternate between sitting and standing",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "author": "Justus",
     "license": "MIT",
     "icon": "desk",
@@ -25,6 +25,7 @@
     "permissions": [
         "settings_read",
         "settings_write",
-        "process"
+        "process",
+        "network"
     ]
 }
