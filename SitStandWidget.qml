@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import Quickshell
 import qs.Common
 import qs.Services
@@ -16,6 +17,7 @@ PluginComponent {
     popoutWidth: 440
     popoutHeight: 460 + (recentHistory.length > 0 ? 165 : 0)
     property int historyRange: 7 // days; 0 is all time
+    property bool detailsExpanded: false
     readonly property string historyRangeText: historyRange === 7 ? "Week" : (historyRange === 30 ? "Month" : "All time")
     readonly property bool timedPause: !enabledState.value && pausedUntilState.value > 0
     readonly property string reminderToggleText: enabledState.value ? "Pause reminders" : (timedPause ? "Resume reminders" : "Enable reminders")
@@ -239,252 +241,263 @@ PluginComponent {
                         onClicked: root.invoke(root.deskReady ? "raise" : "stand")
                     }
                 }
-                DToggle {
-                    x: Theme.spacingM
-                    width: parent.width - Theme.spacingM * 2
-                    visible: root.deskReady || deskErrorState.value !== ""
-                    text: "Move desk automatically"
-                    description: "Raises or lowers the desk when a transition is due"
-                    checked: deskAutoMoveState.value
-                    onToggled: checked => root.invoke(checked ? "enableAutoDesk" : "disableAutoDesk")
-                }
-
-                StyledRect {
+                DCollapsibleSection {
                     width: parent.width
-                    height: statsColumn.implicitHeight + Theme.spacingM + Theme.spacingS
-                    radius: Theme.cornerRadius
-                    color: Theme.surfaceContainerHigh
+                    title: "Details"
+                    expanded: root.detailsExpanded
+                    onExpandedChanged: root.detailsExpanded = expanded
+
                     Column {
-                        id: statsColumn
-                        anchors.fill: parent
-                        anchors.margins: Theme.spacingM
-                        anchors.bottomMargin: Theme.spacingS
-                        spacing: Theme.spacingXS
-                        Row {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingS
+
+                        DToggle {
                             width: parent.width
-                            StyledText {
-                                id: todayTitle
-                                text: "Today"
-                                font.pixelSize: Theme.fontSizeMedium
-                                font.weight: Font.Medium
-                                color: Theme.surfaceText
-                            }
-                            StyledText {
-                                width: parent.width - x
-                                anchors.baseline: todayTitle.baseline
-                                text: root.standingTargetText
-                                horizontalAlignment: Text.AlignRight
-                                font.pixelSize: Theme.fontSizeSmall
-                                color: Theme.primary
-                            }
+                            visible: root.deskReady || deskErrorState.value !== ""
+                            text: "Move desk automatically"
+                            description: "Raises or lowers the desk when a transition is due"
+                            checked: deskAutoMoveState.value
+                            onToggled: checked => root.invoke(checked ? "enableAutoDesk" : "disableAutoDesk")
                         }
-                        StyledText {
-                            text: root.todayTotalsText
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: Theme.surfaceVariantText
-                        }
-                    }
-                }
 
-                StyledRect {
-                    width: parent.width
-                    height: historyColumn.implicitHeight + Theme.spacingM + Theme.spacingS
-                    radius: Theme.cornerRadius
-                    color: Theme.surfaceContainerHigh
-                    border.width: historyArea.activeFocus ? 2 : 0
-                    border.color: Theme.primary
-                    Column {
-                        id: historyColumn
-                        anchors.fill: parent
-                        anchors.margins: Theme.spacingM
-                        anchors.topMargin: Theme.spacingS
-                        spacing: Theme.spacingXS
-                        Row {
+                        StyledRect {
                             width: parent.width
-                            StyledText {
-                                id: historyTitle
-                                text: "History"
-                                font.pixelSize: Theme.fontSizeMedium
-                                font.weight: Font.Medium
-                                color: Theme.surfaceText
-                            }
-                            StyledText {
-                                width: parent.width - x
-                                anchors.baseline: historyTitle.baseline
-                                text: root.historyRangeText
-                                horizontalAlignment: Text.AlignRight
-                                font.pixelSize: Theme.fontSizeSmall
-                                color: Theme.primary
-                            }
-                        }
-                        StyledText {
-                            visible: root.historyChart.days.length === 0
-                            text: root.recentHistory.length === 0 ? "Completed days will appear here" : "No tracked days in this range"
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: Theme.surfaceVariantText
-                        }
-                        Row {
-                            visible: root.historyChart.days.length > 0
-                            spacing: Theme.spacingM
-                            Row {
+                            height: statsColumn.implicitHeight + Theme.spacingM + Theme.spacingS
+                            radius: Theme.cornerRadius
+                            color: Theme.surfaceContainerHigh
+                            Column {
+                                id: statsColumn
+                                anchors.fill: parent
+                                anchors.margins: Theme.spacingM
+                                anchors.bottomMargin: Theme.spacingS
                                 spacing: Theme.spacingXS
-                                Rectangle {
-                                    width: 8
-                                    height: 8
-                                    radius: 4
-                                    color: Theme.secondary
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-                                StyledText {
-                                    text: "Sitting avg " + root.formatDuration(root.historyChart.sittingAverage)
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: Theme.surfaceVariantText
-                                }
-                            }
-                            Row {
-                                spacing: Theme.spacingXS
-                                Rectangle {
-                                    width: 8
-                                    height: 8
-                                    radius: 4
-                                    color: Theme.primary
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-                                StyledText {
-                                    text: "Standing avg " + root.formatDuration(root.historyChart.standingAverage)
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: Theme.surfaceVariantText
-                                }
-                            }
-                        }
-                        Item {
-                            id: historyArea
-                            width: historyColumn.width
-                            height: root.recentHistory.length > 0 ? 130 : 0
-                            visible: root.recentHistory.length > 0
-                            activeFocusOnTab: true
-                            Keys.onReturnPressed: root.cycleHistoryRange()
-                            Keys.onEnterPressed: root.cycleHistoryRange()
-                            Keys.onSpacePressed: root.cycleHistoryRange()
-                            Accessible.role: Accessible.Button
-                            Accessible.name: root.historyChart.days.map(day => root.formatHistoryDate(day.date) + ", sitting " + root.formatDuration(day.sittingSeconds) + ", standing " + root.formatDuration(day.standingSeconds)).join("; ")
-
-                            Canvas {
-                                id: historyGraph
-                                width: parent.width
-                                height: 105
-                                renderStrategy: Canvas.Cooperative
-                                property var sitting: root.historyChart.sitting
-                                property var standing: root.historyChart.standing
-                                property real maximum: root.historyChart.maximum
-                                property int hoveredIndex: -1
-                                property int hoveredSeries: -1
-
-                                onSittingChanged: requestPaint()
-                                onStandingChanged: requestPaint()
-                                onMaximumChanged: requestPaint()
-                                onWidthChanged: requestPaint()
-                                onHeightChanged: requestPaint()
-
-                                function pointX(index) {
-                                    return (index + 0.5) * width / sitting.length;
-                                }
-
-                                function pointY(value) {
-                                    return height - 4 - value / maximum * (height - 8);
-                                }
-
-                                function drawSeries(context, values, color) {
-                                    if (values.length === 0)
-                                        return;
-                                    context.strokeStyle = color;
-                                    context.fillStyle = color;
-                                    context.lineWidth = 2;
-                                    context.beginPath();
-                                    values.forEach((value, index) => {
-                                        const x = pointX(index);
-                                        const y = pointY(value);
-                                        index === 0 ? context.moveTo(x, y) : context.lineTo(x, y);
-                                    });
-                                    context.stroke();
-                                    values.forEach((value, index) => {
-                                        const x = pointX(index);
-                                        const y = pointY(value);
-                                        context.beginPath();
-                                        context.arc(x, y, 3, 0, Math.PI * 2);
-                                        context.fill();
-                                    });
-                                }
-
-                                onPaint: {
-                                    const context = getContext("2d");
-                                    context.reset();
-                                    context.clearRect(0, 0, width, height);
-                                    context.strokeStyle = Theme.withAlpha(Theme.surfaceVariantText, 0.15);
-                                    context.lineWidth = 1;
-                                    [0, height / 2, height - 1].forEach(y => {
-                                        context.beginPath();
-                                        context.moveTo(0, y);
-                                        context.lineTo(width, y);
-                                        context.stroke();
-                                    });
-                                    drawSeries(context, sitting, Theme.secondary);
-                                    drawSeries(context, standing, Theme.primary);
-                                }
-                            }
-                            MouseArea {
-                                x: historyGraph.x
-                                width: historyGraph.width
-                                height: historyGraph.height
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onPositionChanged: mouse => {
-                                    const nearest = SitStandMath.nearestChartPoint(historyGraph.sitting, historyGraph.standing, historyGraph.maximum, width, height, mouse.x, mouse.y, 12);
-                                    historyGraph.hoveredIndex = nearest ? nearest.index : -1;
-                                    historyGraph.hoveredSeries = nearest ? nearest.series : -1;
-                                }
-                                onExited: {
-                                    historyGraph.hoveredIndex = -1;
-                                    historyGraph.hoveredSeries = -1;
-                                }
-                                onClicked: {
-                                    historyGraph.hoveredIndex = -1;
-                                    historyGraph.hoveredSeries = -1;
-                                    root.cycleHistoryRange();
-                                }
-                            }
-                            StyledRect {
-                                readonly property real hoveredValue: historyGraph.hoveredIndex < 0 ? 0 : (historyGraph.hoveredSeries === 0 ? historyGraph.sitting[historyGraph.hoveredIndex] : historyGraph.standing[historyGraph.hoveredIndex])
-                                visible: historyGraph.hoveredIndex >= 0
-                                z: 2
-                                width: hoverText.implicitWidth + Theme.spacingM * 2
-                                height: hoverText.implicitHeight + Theme.spacingS * 2
-                                x: historyGraph.hoveredIndex < 0 ? 0 : Math.max(historyGraph.x, Math.min(parent.width - width, historyGraph.x + historyGraph.pointX(historyGraph.hoveredIndex) - width / 2))
-                                y: historyGraph.hoveredIndex < 0 ? 0 : Math.max(0, historyGraph.pointY(hoveredValue) - height - Theme.spacingXS)
-                                radius: Theme.cornerRadius
-                                color: Theme.surfaceContainerHighest
-                                StyledText {
-                                    id: hoverText
-                                    anchors.centerIn: parent
-                                    text: historyGraph.hoveredIndex < 0 ? "" : root.formatHistoryDate(root.historyChart.days[historyGraph.hoveredIndex].date) + " • " + (historyGraph.hoveredSeries === 0 ? "Sitting " : "Standing ") + root.formatDuration(parent.hoveredValue)
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: historyGraph.hoveredSeries === 0 ? Theme.secondary : Theme.primary
-                                }
-                            }
-                            Item {
-                                id: dateLabels
-                                x: historyGraph.x
-                                y: historyGraph.height + Theme.spacingXS
-                                width: historyGraph.width
-                                height: Theme.fontSizeSmall + Theme.spacingXS
-                                Repeater {
-                                    model: root.historyChart.labels
+                                Row {
+                                    width: parent.width
                                     StyledText {
-                                        required property var modelData
-                                        x: Math.max(0, Math.min(dateLabels.width - width, historyGraph.pointX(modelData.index) - width / 2))
-                                        text: root.formatHistoryDate(modelData.date)
+                                        id: todayTitle
+                                        text: "Today"
+                                        font.pixelSize: Theme.fontSizeMedium
+                                        font.weight: Font.Medium
+                                        color: Theme.surfaceText
+                                    }
+                                    StyledText {
+                                        width: parent.width - x
+                                        anchors.baseline: todayTitle.baseline
+                                        text: root.standingTargetText
+                                        horizontalAlignment: Text.AlignRight
                                         font.pixelSize: Theme.fontSizeSmall
-                                        color: Theme.surfaceVariantText
+                                        color: Theme.primary
+                                    }
+                                }
+                                StyledText {
+                                    text: root.todayTotalsText
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    color: Theme.surfaceVariantText
+                                }
+                            }
+                        }
+
+                        StyledRect {
+                            width: parent.width
+                            height: historyColumn.implicitHeight + Theme.spacingM + Theme.spacingS
+                            radius: Theme.cornerRadius
+                            color: Theme.surfaceContainerHigh
+                            border.width: historyArea.activeFocus ? 2 : 0
+                            border.color: Theme.primary
+                            Column {
+                                id: historyColumn
+                                anchors.fill: parent
+                                anchors.margins: Theme.spacingM
+                                anchors.topMargin: Theme.spacingS
+                                spacing: Theme.spacingXS
+                                Row {
+                                    width: parent.width
+                                    StyledText {
+                                        id: historyTitle
+                                        text: "History"
+                                        font.pixelSize: Theme.fontSizeMedium
+                                        font.weight: Font.Medium
+                                        color: Theme.surfaceText
+                                    }
+                                    StyledText {
+                                        width: parent.width - x
+                                        anchors.baseline: historyTitle.baseline
+                                        text: root.historyRangeText
+                                        horizontalAlignment: Text.AlignRight
+                                        font.pixelSize: Theme.fontSizeSmall
+                                        color: Theme.primary
+                                    }
+                                }
+                                StyledText {
+                                    visible: root.historyChart.days.length === 0
+                                    text: root.recentHistory.length === 0 ? "Completed days will appear here" : "No tracked days in this range"
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    color: Theme.surfaceVariantText
+                                }
+                                Row {
+                                    visible: root.historyChart.days.length > 0
+                                    spacing: Theme.spacingM
+                                    Row {
+                                        spacing: Theme.spacingXS
+                                        Rectangle {
+                                            width: 8
+                                            height: 8
+                                            radius: 4
+                                            color: Theme.secondary
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                        StyledText {
+                                            text: "Sitting avg " + root.formatDuration(root.historyChart.sittingAverage)
+                                            font.pixelSize: Theme.fontSizeSmall
+                                            color: Theme.surfaceVariantText
+                                        }
+                                    }
+                                    Row {
+                                        spacing: Theme.spacingXS
+                                        Rectangle {
+                                            width: 8
+                                            height: 8
+                                            radius: 4
+                                            color: Theme.primary
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                        StyledText {
+                                            text: "Standing avg " + root.formatDuration(root.historyChart.standingAverage)
+                                            font.pixelSize: Theme.fontSizeSmall
+                                            color: Theme.surfaceVariantText
+                                        }
+                                    }
+                                }
+                                Item {
+                                    id: historyArea
+                                    width: historyColumn.width
+                                    height: root.recentHistory.length > 0 ? 130 : 0
+                                    visible: root.recentHistory.length > 0
+                                    activeFocusOnTab: true
+                                    Keys.onReturnPressed: root.cycleHistoryRange()
+                                    Keys.onEnterPressed: root.cycleHistoryRange()
+                                    Keys.onSpacePressed: root.cycleHistoryRange()
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: root.historyChart.days.map(day => root.formatHistoryDate(day.date) + ", sitting " + root.formatDuration(day.sittingSeconds) + ", standing " + root.formatDuration(day.standingSeconds)).join("; ")
+
+                                    Canvas {
+                                        id: historyGraph
+                                        width: parent.width
+                                        height: 105
+                                        renderStrategy: Canvas.Cooperative
+                                        property var sitting: root.historyChart.sitting
+                                        property var standing: root.historyChart.standing
+                                        property real maximum: root.historyChart.maximum
+                                        property int hoveredIndex: -1
+                                        property int hoveredSeries: -1
+
+                                        onSittingChanged: requestPaint()
+                                        onStandingChanged: requestPaint()
+                                        onMaximumChanged: requestPaint()
+                                        onWidthChanged: requestPaint()
+                                        onHeightChanged: requestPaint()
+
+                                        function pointX(index) {
+                                            return (index + 0.5) * width / sitting.length;
+                                        }
+
+                                        function pointY(value) {
+                                            return height - 4 - value / maximum * (height - 8);
+                                        }
+
+                                        function drawSeries(context, values, color) {
+                                            if (values.length === 0)
+                                                return;
+                                            context.strokeStyle = color;
+                                            context.fillStyle = color;
+                                            context.lineWidth = 2;
+                                            context.beginPath();
+                                            values.forEach((value, index) => {
+                                                const x = pointX(index);
+                                                const y = pointY(value);
+                                                index === 0 ? context.moveTo(x, y) : context.lineTo(x, y);
+                                            });
+                                            context.stroke();
+                                            values.forEach((value, index) => {
+                                                const x = pointX(index);
+                                                const y = pointY(value);
+                                                context.beginPath();
+                                                context.arc(x, y, 3, 0, Math.PI * 2);
+                                                context.fill();
+                                            });
+                                        }
+
+                                        onPaint: {
+                                            const context = getContext("2d");
+                                            context.reset();
+                                            context.clearRect(0, 0, width, height);
+                                            context.strokeStyle = Theme.withAlpha(Theme.surfaceVariantText, 0.15);
+                                            context.lineWidth = 1;
+                                            [0, height / 2, height - 1].forEach(y => {
+                                                context.beginPath();
+                                                context.moveTo(0, y);
+                                                context.lineTo(width, y);
+                                                context.stroke();
+                                            });
+                                            drawSeries(context, sitting, Theme.secondary);
+                                            drawSeries(context, standing, Theme.primary);
+                                        }
+                                    }
+                                    MouseArea {
+                                        x: historyGraph.x
+                                        width: historyGraph.width
+                                        height: historyGraph.height
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onPositionChanged: mouse => {
+                                            const nearest = SitStandMath.nearestChartPoint(historyGraph.sitting, historyGraph.standing, historyGraph.maximum, width, height, mouse.x, mouse.y, 12);
+                                            historyGraph.hoveredIndex = nearest ? nearest.index : -1;
+                                            historyGraph.hoveredSeries = nearest ? nearest.series : -1;
+                                        }
+                                        onExited: {
+                                            historyGraph.hoveredIndex = -1;
+                                            historyGraph.hoveredSeries = -1;
+                                        }
+                                        onClicked: {
+                                            historyGraph.hoveredIndex = -1;
+                                            historyGraph.hoveredSeries = -1;
+                                            root.cycleHistoryRange();
+                                        }
+                                    }
+                                    StyledRect {
+                                        readonly property real hoveredValue: historyGraph.hoveredIndex < 0 ? 0 : (historyGraph.hoveredSeries === 0 ? historyGraph.sitting[historyGraph.hoveredIndex] : historyGraph.standing[historyGraph.hoveredIndex])
+                                        visible: historyGraph.hoveredIndex >= 0
+                                        z: 2
+                                        width: hoverText.implicitWidth + Theme.spacingM * 2
+                                        height: hoverText.implicitHeight + Theme.spacingS * 2
+                                        x: historyGraph.hoveredIndex < 0 ? 0 : Math.max(historyGraph.x, Math.min(parent.width - width, historyGraph.x + historyGraph.pointX(historyGraph.hoveredIndex) - width / 2))
+                                        y: historyGraph.hoveredIndex < 0 ? 0 : Math.max(0, historyGraph.pointY(hoveredValue) - height - Theme.spacingXS)
+                                        radius: Theme.cornerRadius
+                                        color: Theme.surfaceContainerHighest
+                                        StyledText {
+                                            id: hoverText
+                                            anchors.centerIn: parent
+                                            text: historyGraph.hoveredIndex < 0 ? "" : root.formatHistoryDate(root.historyChart.days[historyGraph.hoveredIndex].date) + " • " + (historyGraph.hoveredSeries === 0 ? "Sitting " : "Standing ") + root.formatDuration(parent.hoveredValue)
+                                            font.pixelSize: Theme.fontSizeSmall
+                                            color: historyGraph.hoveredSeries === 0 ? Theme.secondary : Theme.primary
+                                        }
+                                    }
+                                    Item {
+                                        id: dateLabels
+                                        x: historyGraph.x
+                                        y: historyGraph.height + Theme.spacingXS
+                                        width: historyGraph.width
+                                        height: Theme.fontSizeSmall + Theme.spacingXS
+                                        Repeater {
+                                            model: root.historyChart.labels
+                                            StyledText {
+                                                required property var modelData
+                                                x: Math.max(0, Math.min(dateLabels.width - width, historyGraph.pointX(modelData.index) - width / 2))
+                                                text: root.formatHistoryDate(modelData.date)
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                color: Theme.surfaceVariantText
+                                            }
+                                        }
                                     }
                                 }
                             }
