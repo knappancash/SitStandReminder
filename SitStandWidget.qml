@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Layouts
 import Quickshell
 import qs.Common
 import qs.Services
@@ -241,18 +240,27 @@ PluginComponent {
                         onClicked: root.invoke(root.deskReady ? "raise" : "stand")
                     }
                 }
-                DCollapsibleSection {
+                DButton {
+                    x: Theme.spacingM
+                    width: parent.width - Theme.spacingM * 2
+                    variant: "tonal"
+                    text: "Details"
+                    iconName: root.detailsExpanded ? "expand_less" : "expand_more"
+                    onClicked: root.detailsExpanded = !root.detailsExpanded
+                }
+                Item {
                     width: parent.width
-                    title: "Details"
-                    expanded: root.detailsExpanded
-                    onExpandedChanged: root.detailsExpanded = expanded
+                    height: detailsColumn.height
+                    visible: root.detailsExpanded
 
                     Column {
-                        Layout.fillWidth: true
+                        id: detailsColumn
+                        width: parent.width
                         spacing: Theme.spacingS
 
                         DToggle {
-                            width: parent.width
+                            x: Theme.spacingM
+                            width: parent.width - Theme.spacingM * 2
                             visible: root.deskReady || deskErrorState.value !== ""
                             text: "Move desk automatically"
                             description: "Raises or lowers the desk when a transition is due"
@@ -261,7 +269,8 @@ PluginComponent {
                         }
 
                         StyledRect {
-                            width: parent.width
+                            x: Theme.spacingM
+                            width: parent.width - Theme.spacingM * 2
                             height: statsColumn.implicitHeight + Theme.spacingM + Theme.spacingS
                             radius: Theme.cornerRadius
                             color: Theme.surfaceContainerHigh
@@ -298,7 +307,8 @@ PluginComponent {
                         }
 
                         StyledRect {
-                            width: parent.width
+                            x: Theme.spacingM
+                            width: parent.width - Theme.spacingM * 2
                             height: historyColumn.implicitHeight + Theme.spacingM + Theme.spacingS
                             radius: Theme.cornerRadius
                             color: Theme.surfaceContainerHigh
