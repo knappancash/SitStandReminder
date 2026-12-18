@@ -17,9 +17,12 @@ PluginComponent {
     popoutHeight: 460 + (recentHistory.length > 0 ? 165 : 0)
     property int historyRange: 7 // days; 0 is all time
     readonly property string historyRangeText: historyRange === 7 ? "Week" : (historyRange === 30 ? "Month" : "All time")
-    readonly property string reminderToggleText: enabledState.value ? "Pause reminders" : "Enable reminders"
+    readonly property bool timedPause: !enabledState.value && pausedUntilState.value > 0
+    readonly property string reminderToggleText: enabledState.value ? "Pause reminders" : (timedPause ? "Resume reminders" : "Enable reminders")
     readonly property string reminderToggleIcon: enabledState.value ? "pause" : "play_arrow"
     readonly property string popoutStatusText: {
+        if (timedPause)
+            return statusTextState.value;
         if (!enabledState.value)
             return postureState.value === "unknown" ? "Disabled" : "Disabled • Was " + postureState.value + " for " + formatDuration(postureElapsedState.value);
         if (postureState.value === "unknown" || snoozedTodayState.value || idleState.value || returnGraceState.value)
@@ -37,8 +40,8 @@ PluginComponent {
     readonly property var historyChart: SitStandMath.historyChart(recentHistory, historyRange, currentDateState.value)
     readonly property bool deskReady: deskHeightState.value > 0
 
-    function invoke(operation) {
-        Quickshell.execDetached(["dms", "ipc", "call", "sitStandReminder", operation]);
+    function invoke(operation, argument) {
+        Quickshell.execDetached(["dms", "ipc", "call", "sitStandReminder", operation].concat(argument === undefined ? [] : [argument]));
     }
 
     function cycleHistoryRange() {
@@ -86,6 +89,8 @@ PluginComponent {
     }
 
     function compactText() {
+        if (timedPause)
+            return "Paused";
         if (!enabledState.value)
             return "Off";
         if (postureState.value === "unknown")
@@ -185,13 +190,26 @@ PluginComponent {
                         onClicked: root.invoke("reset")
                     }
                 }
-                DButton {
+                Row {
+                    id: snoozeRow
                     x: Theme.spacingM
                     width: parent.width - Theme.spacingM * 2
-                    text: snoozedTodayState.value ? "Resume reminders today" : "Snooze for today"
-                    iconName: snoozedTodayState.value ? "notifications_active" : "snooze"
-                    enabled: enabledState.value
-                    onClicked: root.invoke("toggleSnoozeToday")
+                    spacing: Theme.spacingS
+                    property real buttonWidth: (width - spacing) / 2
+                    DButton {
+                        width: snoozeRow.buttonWidth
+                        text: "Pause for 1h"
+                        iconName: "schedule"
+                        enabled: enabledState.value || root.timedPause
+                        onClicked: root.invoke("pause", "60")
+                    }
+                    DButton {
+                        width: snoozeRow.buttonWidth
+                        text: snoozedTodayState.value ? "Resume today" : "Snooze for today"
+                        iconName: snoozedTodayState.value ? "notifications_active" : "snooze"
+                        enabled: enabledState.value
+                        onClicked: root.invoke("toggleSnoozeToday")
+                    }
                 }
 
                 StyledText {
@@ -482,6 +500,7 @@ PluginComponent {
     ccDetailHeight: recentHistory.length > 0 ? 420 : 240
 
     PluginGlobalVar { id: enabledState; varName: "enabled"; defaultValue: true }
+    PluginGlobalVar { id: pausedUntilState; varName: "pausedUntil"; defaultValue: 0 }
     PluginGlobalVar { id: postureState; varName: "posture"; defaultValue: "unknown" }
     PluginGlobalVar { id: remainingSecondsState; varName: "remainingSeconds"; defaultValue: 0 }
     PluginGlobalVar { id: postureElapsedState; varName: "postureElapsedSeconds"; defaultValue: 0 }

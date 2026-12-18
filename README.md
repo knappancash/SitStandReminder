@@ -40,8 +40,9 @@ Requires DMS 2.0 or newer and `notify-send` from `libnotify`.
 1. Open the widget and confirm whether you are sitting or standing.
 2. When a transition notification appears, change posture and confirm it from the notification or widget.
 3. The notification stays visible until you confirm, snooze, or close it. Closing it leaves the transition overdue.
-4. Select **Snooze for today** to silence reminders for the rest of the day while posture tracking continues. They resume automatically when the next statistics day starts, or earlier with **Resume reminders today**.
-5. Pause reminders when you do not want them. Enabling them again resumes the same posture and interval where they stopped; after the configured staleness limit, it asks for your posture again.
+4. Select **Snooze for today** to silence reminders for the rest of the day while posture tracking continues. They resume automatically when the next statistics day starts, or earlier with **Resume today**.
+5. Select **Pause for 1h** during a meeting or meal. Reminders stop and posture time is not counted; after an hour they resume where they stopped, with the interval extended by the pause. Selecting it again restarts the hour, and **Resume reminders** ends it early.
+6. Pause reminders when you do not want them. Enabling them again resumes the same posture and interval where they stopped; after the configured staleness limit, it asks for your posture again.
 
 On startup, today's saved posture is restored. If no posture has been recorded for the current day, the plugin starts with sitting.
 
@@ -82,6 +83,7 @@ These commands are useful for compositor keybindings:
 dms ipc call sitStandReminder toggle
 dms ipc call sitStandReminder enable
 dms ipc call sitStandReminder disable
+dms ipc call sitStandReminder pause 60
 dms ipc call sitStandReminder sit
 dms ipc call sitStandReminder stand
 dms ipc call sitStandReminder snooze 10

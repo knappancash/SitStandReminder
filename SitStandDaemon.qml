@@ -33,6 +33,7 @@ PluginComponent {
     property double idleStartedAt: 0
     property double graceUntil: 0
     property double disabledAt: 0
+    property double pausedUntil: 0
     property double lastTickAt: 0
     property int appliedSittingMinutes: 30
     property int appliedStandingMinutes: 15
@@ -160,6 +161,7 @@ PluginComponent {
         lastStateUpdateAt = finite(state.lastStateUpdateAt, now);
         const persistedUpdateAt = lastStateUpdateAt;
         disabledAt = finite(state.disabledAt, 0);
+        pausedUntil = remindersEnabled ? 0 : finite(state.pausedUntil, 0);
         appliedSittingMinutes = Math.round(SitStandMath.clampNumber(state.appliedSittingMinutes, sittingMinutes, 1, 240));
         appliedStandingMinutes = Math.round(SitStandMath.clampNumber(state.appliedStandingMinutes, standingMinutes, 1, 120));
 
@@ -228,6 +230,7 @@ PluginComponent {
             isIdle: isIdle,
             idleStartedAt: idleStartedAt,
             disabledAt: disabledAt,
+            pausedUntil: pausedUntil,
             snoozedDate: snoozedDate,
             appliedSittingMinutes: appliedSittingMinutes,
             appliedStandingMinutes: appliedStandingMinutes
@@ -575,6 +578,7 @@ PluginComponent {
             const disabledDuration = SitStandMath.elapsedSince(disabledAt, now);
             const stalePosture = posture !== "unknown" && SitStandMath.isStalePause(disabledDuration, stalenessHours);
             remindersEnabled = true;
+            pausedUntil = 0;
             // Let the next desk reading resync posture changed while disabled.
             deskPosture = "";
             if (stalePosture) {
@@ -593,10 +597,32 @@ PluginComponent {
     }
 
     function setEnabled(value) {
+        // A manual change replaces any timed pause.
+        pausedUntil = 0;
         applyEnabled(value);
         if (pluginService)
             pluginService.savePluginData(pluginId, "remindersEnabled", value);
+        publish(Date.now());
+        persist();
         return value ? "Reminders enabled; " + posture : "Reminders disabled";
+    }
+
+    function pauseFor(minutesValue) {
+        const minutes = Number(minutesValue);
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 480)
+            return "ERROR: pause must be a whole number of minutes from 1 to 480";
+        if (!remindersEnabled && pausedUntil <= 0)
+            return "ERROR: reminders are disabled";
+        setEnabled(false);
+        pausedUntil = Date.now() + minutes * minute;
+        publish(Date.now());
+        persist();
+        return "Reminders paused for " + minutes + " minutes";
+    }
+
+    function resumeIfPauseExpired(now) {
+        if (pausedUntil > 0 && now >= pausedUntil)
+            setEnabled(true);
     }
 
     function recalculateDue() {
@@ -827,7 +853,7 @@ PluginComponent {
 
     function statusText(now) {
         if (!remindersEnabled)
-            return "Disabled";
+            return pausedUntil > now ? "Paused · " + Math.ceil((pausedUntil - now) / minute) + "m" : "Disabled";
         if (posture === "unknown")
             return "Set current posture";
         if (snoozedForToday())
@@ -857,6 +883,7 @@ PluginComponent {
         const activePause = isIdle ? Math.max(0, now - idleStartedAt) : (!remindersEnabled && disabledAt ? Math.max(0, now - disabledAt) : 0);
         const elapsed = postureStartedAt > 0 ? Math.max(0, Math.floor((now - postureStartedAt - pausedMillis - activePause) / 1000)) : 0;
         setGlobal(globalEnabled, remindersEnabled);
+        setGlobal(globalPausedUntil, pausedUntil);
         setGlobal(globalPosture, posture);
         setGlobal(globalRemainingSeconds, dueAt > 0 ? Math.ceil((dueAt - now) / 1000) : 0);
         setGlobal(globalPostureElapsedSeconds, elapsed);
@@ -969,6 +996,7 @@ PluginComponent {
         onTriggered: {
             const now = Date.now();
             root.handleClockGap(now);
+            root.resumeIfPauseExpired(now);
             root.lastTickAt = now;
             root.accountTo(now);
             root.evaluate(now);
@@ -1005,6 +1033,7 @@ PluginComponent {
         function enable(): string { return root.setEnabled(true); }
         function disable(): string { return root.setEnabled(false); }
         function toggle(): string { return root.setEnabled(!root.remindersEnabled); }
+        function pause(minutes: string): string { return root.pauseFor(minutes); }
         function sit(): string { return root.confirmPosture("sitting"); }
         function stand(): string { return root.confirmPosture("standing"); }
         function snooze(minutes: string): string { return root.snooze(minutes); }
@@ -1040,6 +1069,7 @@ PluginComponent {
     }
 
     PluginGlobalVar { id: globalEnabled; varName: "enabled"; defaultValue: true }
+    PluginGlobalVar { id: globalPausedUntil; varName: "pausedUntil"; defaultValue: 0 }
     PluginGlobalVar { id: globalPosture; varName: "posture"; defaultValue: "unknown" }
     PluginGlobalVar { id: globalRemainingSeconds; varName: "remainingSeconds"; defaultValue: 0 }
     PluginGlobalVar { id: globalPostureElapsedSeconds; varName: "postureElapsedSeconds"; defaultValue: 0 }

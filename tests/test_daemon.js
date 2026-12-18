@@ -162,4 +162,33 @@ root.evaluate(now + 15000);
 assert.deepEqual(moves, []);
 assert.equal(root.deskMoveAt, 0);
 
+// A timed pause stops counting, then resumes the same posture with the interval extended.
+root = daemon({ posture: "sitting", currentDate: today, lastStateUpdateAt: now, postureStartedAt: now - 10 * M, dueAt: now + 20 * M });
+assert.match(root.pauseFor("60"), /paused for 60/);
+assert.equal(root.remindersEnabled, false);
+assert.equal(root.pausedUntil, now + H);
+assert.match(root.pauseFor("0"), /ERROR/);
+root.resumeIfPauseExpired(now + 59 * M);
+assert.equal(root.remindersEnabled, false);
+Date.now = () => now + H;
+root.resumeIfPauseExpired(now + H);
+Date.now = () => now;
+assert.equal(root.remindersEnabled, true);
+assert.equal(root.pausedUntil, 0);
+assert.equal(root.posture, "sitting");
+assert.equal(root.dueAt, now + H + 20 * M);
+assert.equal(root.todaySittingSeconds, 0);
+
+// A manual disable during a timed pause makes it indefinite; a plain disable cannot be timed.
+root = daemon({ posture: "sitting", currentDate: today, lastStateUpdateAt: now, postureStartedAt: now, dueAt: now + 30 * M });
+root.pauseFor("60");
+root.setEnabled(false);
+assert.equal(root.pausedUntil, 0);
+assert.match(root.pauseFor("60"), /ERROR/);
+
+// A timed pause survives a restart.
+root = daemon({ posture: "sitting", currentDate: today, lastStateUpdateAt: now, postureStartedAt: now, dueAt: now + 30 * M, disabledAt: now - 5 * M, pausedUntil: now + 55 * M }, { remindersEnabled: false });
+assert.equal(root.pausedUntil, now + 55 * M);
+assert.equal(root.globalPausedUntil.value, now + 55 * M);
+
 console.log("test_daemon: passed");
